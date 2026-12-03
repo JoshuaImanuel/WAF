@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Shield, AlertCircle, Terminal, Activity, Clock, ArrowUpDown, Lock, LogOut } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Shield, AlertCircle, Terminal, Activity, Clock, ArrowUpDown, Lock, LogOut, Ban, Unlock } from 'lucide-react';
 
 function App() {
     const [token, setToken] = useState(localStorage.getItem('waf_token') || '');
@@ -9,6 +9,14 @@ function App() {
     const [isLoading, setIsLoading] = useState(false);
 
     const [logs, setLogs] = useState([]);
+    const [blockedIPs, setBlockedIPs] = useState([]);
+    const [blacklistLoading, setBlacklistLoading] = useState(true);
+    const [blacklistError, setBlacklistError] = useState('');
+    const [alamatIPInput, setAlamatIPInput] = useState('');
+    const [alasanInput, setAlasanInput] = useState('');
+    const [isAddingIP, setIsAddingIP] = useState(false);
+    const [blockingIP, setBlockingIP] = useState('');
+    const [unblockingID, setUnblockingID] = useState('');
     const [sortOrder, setSortOrder] = useState('newest');
     const [stats, setStats] = useState({
         total: 0,
@@ -20,6 +28,7 @@ function App() {
         localStorage.removeItem('waf_token');
         setToken('');
         setLogs([]);
+        setBlockedIPs([]);
     }, []);
 
     const kalkulasiStatistik = (data) => {
@@ -63,12 +72,126 @@ function App() {
             .catch(error => console.error("Gagal mengambil data log:", error));
     }, [token, handleLogout]);
 
+    const fetchBlockedIPs = useCallback(async () => {
+        if (!token) return;
+
+        try {
+            const response = await fetch('http://localhost:3000/api/blocked-ips', {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (response.status === 401 || response.status === 403) {
+                handleLogout();
+                throw new Error('Session expired. Please sign in again.');
+            }
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Unable to load the IP blacklist.');
+            }
+            setBlockedIPs(data);
+        } catch (error) {
+            if (error.message !== 'Session expired. Please sign in again.') {
+                setBlacklistError(error.message);
+                console.error('Gagal mengambil blacklist IP:', error);
+            }
+        } finally {
+            setBlacklistLoading(false);
+        }
+    }, [token, handleLogout]);
+
     useEffect(() => {
         if (!token) return;
         fetchLogs();
+        const blacklistFetch = setTimeout(fetchBlockedIPs, 0);
         const interval = setInterval(fetchLogs, 5000);
-        return () => clearInterval(interval);
-    }, [token, fetchLogs]);
+        return () => {
+            clearTimeout(blacklistFetch);
+            clearInterval(interval);
+        };
+    }, [token, fetchLogs, fetchBlockedIPs]);
+
+    const createBlockedIP = async (alamatIP, alasan) => {
+        const response = await fetch('http://localhost:3000/api/blocked-ips', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ alamatIP, alasan })
+        });
+        if (response.status === 401 || response.status === 403) {
+            handleLogout();
+            throw new Error('Session expired. Please sign in again.');
+        }
+
+        const data = await response.json();
+        if (!response.ok) {
+            throw new Error(data.message || 'Unable to block this IP address.');
+        }
+        setBlockedIPs(current => [data, ...current]);
+    };
+
+    const handleBlockFromLog = async (log) => {
+        setBlockingIP(log.alamatIP);
+        setBlacklistError('');
+        try {
+            await createBlockedIP(log.alamatIP, `Security event: ${log.jenisSerangan}`);
+        } catch (error) {
+            if (error.message !== 'Session expired. Please sign in again.') {
+                setBlacklistError(error.message);
+                console.error('Gagal memblokir IP dari security log:', error);
+            }
+        } finally {
+            setBlockingIP('');
+        }
+    };
+
+    const handleManualBlock = async (event) => {
+        event.preventDefault();
+        setIsAddingIP(true);
+        setBlacklistError('');
+        try {
+            await createBlockedIP(alamatIPInput, alasanInput);
+            setAlamatIPInput('');
+            setAlasanInput('');
+        } catch (error) {
+            if (error.message !== 'Session expired. Please sign in again.') {
+                setBlacklistError(error.message);
+                console.error('Gagal menambahkan IP ke blacklist:', error);
+            }
+        } finally {
+            setIsAddingIP(false);
+        }
+    };
+
+    const handleUnblock = async (id) => {
+        setUnblockingID(id);
+        setBlacklistError('');
+        try {
+            const response = await fetch(`http://localhost:3000/api/blocked-ips/${id}`, {
+                method: 'DELETE',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (response.status === 401 || response.status === 403) {
+                handleLogout();
+                throw new Error('Session expired. Please sign in again.');
+            }
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Unable to unblock this IP address.');
+            }
+            setBlockedIPs(current => current.filter(entry => entry._id !== id));
+        } catch (error) {
+            if (error.message !== 'Session expired. Please sign in again.') {
+                setBlacklistError(error.message);
+                console.error('Gagal melepas blokir IP:', error);
+            }
+        } finally {
+            setUnblockingID('');
+        }
+    };
+
 
     const handleLogin = async (e) => {
         e.preventDefault();
@@ -229,6 +352,78 @@ function App() {
                     </div>
                 </div>
 
+                <section className="bg-zinc-900/30 border border-zinc-800/80 rounded-xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center gap-2 bg-zinc-900/50">
+                        <Ban className="w-4 h-4 text-zinc-400" />
+                        <h2 className="text-sm font-semibold text-zinc-200">Active IP Blacklist</h2>
+                        <span className="ml-auto text-xs font-mono text-zinc-500">{blockedIPs.length} active</span>
+                    </div>
+
+                    <form onSubmit={handleManualBlock} className="p-5 border-b border-zinc-800/80 grid grid-cols-1 md:grid-cols-[1fr_1.5fr_auto] gap-3">
+                        <input
+                            type="text"
+                            required
+                            value={alamatIPInput}
+                            onChange={(event) => setAlamatIPInput(event.target.value)}
+                            placeholder="IPv4 or IPv6 address"
+                            aria-label="IP address to block"
+                            className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                        />
+                        <input
+                            type="text"
+                            required
+                            value={alasanInput}
+                            onChange={(event) => setAlasanInput(event.target.value)}
+                            placeholder="Reason for blocking"
+                            aria-label="Reason for blocking IP"
+                            className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                        />
+                        <button
+                            type="submit"
+                            disabled={isAddingIP}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-950 font-semibold text-xs rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                            <Ban className="w-3.5 h-3.5" />
+                            {isAddingIP ? 'Blocking...' : 'Block IP'}
+                        </button>
+                    </form>
+
+                    {blacklistError && (
+                        <div role="alert" className="mx-5 mt-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400">
+                            {blacklistError}
+                        </div>
+                    )}
+
+                    <div className="divide-y divide-zinc-800/50">
+                        {blacklistLoading && blockedIPs.length === 0 ? (
+                            <p className="px-5 py-6 text-center text-xs text-zinc-500">Loading active blacklist...</p>
+                        ) : blockedIPs.length === 0 ? (
+                            <p className="px-5 py-6 text-center text-xs text-zinc-500">No active IP blocks.</p>
+                        ) : (
+                            blockedIPs.map(entry => (
+                                <div key={entry._id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-xs font-mono text-zinc-200">{entry.alamatIP}</p>
+                                        <p className="mt-1 text-xs text-zinc-500">{entry.alasan}</p>
+                                    </div>
+                                    <span className="text-[11px] font-mono text-zinc-600">
+                                        {new Date(entry.waktuBlokir).toLocaleString('id-ID', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleUnblock(entry._id)}
+                                        disabled={unblockingID === entry._id}
+                                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-md text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                        <Unlock className="w-3.5 h-3.5" />
+                                        {unblockingID === entry._id ? 'Unblocking...' : 'Unblock'}
+                                    </button>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                </section>
+
                 <div className="bg-zinc-900/30 border border-zinc-800/80 rounded-xl overflow-hidden">
                     <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center justify-between bg-zinc-900/50">
                         <div className="flex items-center gap-2">
@@ -263,13 +458,14 @@ function App() {
                                     <th className="px-5 py-3 font-medium">Timestamp</th>
                                     <th className="px-5 py-3 font-medium">Event Type</th>
                                     <th className="px-5 py-3 font-medium">Target Path</th>
-                                    <th className="px-5 py-3 font-medium text-right">Source IP</th>
+                                    <th className="px-5 py-3 font-medium">Source IP</th>
+                                    <th className="px-5 py-3 font-medium text-right">Action</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-zinc-800/50 text-sm">
                                 {sortedLogs.length === 0 ? (
                                     <tr>
-                                        <td colSpan="4" className="px-5 py-8 text-center text-zinc-500">
+                                        <td colSpan="5" className="px-5 py-8 text-center text-zinc-500">
                                             No security events recorded.
                                         </td>
                                     </tr>
@@ -287,8 +483,19 @@ function App() {
                                             <td className="px-5 py-3 font-mono text-xs text-zinc-300 break-all">
                                                 {log.targetURL}
                                             </td>
-                                            <td className="px-5 py-3 text-right font-mono text-xs text-zinc-400 group-hover:text-zinc-200 transition-colors">
+                                            <td className="px-5 py-3 font-mono text-xs text-zinc-400 group-hover:text-zinc-200 transition-colors">
                                                 {log.alamatIP}
+                                            </td>
+                                            <td className="px-5 py-3 text-right">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleBlockFromLog(log)}
+                                                    disabled={!log.alamatIP || blockingIP === log.alamatIP || blockedIPs.some(entry => entry.alamatIP === log.alamatIP)}
+                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-md text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                                >
+                                                    <Ban className="w-3.5 h-3.5" />
+                                                    {blockedIPs.some(entry => entry.alamatIP === log.alamatIP) ? 'Blocked' : blockingIP === log.alamatIP ? 'Blocking...' : 'Block IP'}
+                                                </button>
                                             </td>
                                         </tr>
                                     ))

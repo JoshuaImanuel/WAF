@@ -4,6 +4,7 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 const rateLimit = require('express-rate-limit');
 const jwt = require('jsonwebtoken');
+const { isIP } = require('node:net');
 
 const app = express();
 
@@ -28,6 +29,20 @@ const logSchema = new mongoose.Schema({
 });
 
 const CatatanKeamanan = mongoose.model('CatatanKeamanan', logSchema);
+
+const blockedIPSchema = new mongoose.Schema({
+    alamatIP: { type: String, required: true, trim: true },
+    alasan: { type: String, required: true, trim: true },
+    waktuBlokir: { type: Date, default: Date.now },
+    aktif: { type: Boolean, default: true }
+});
+
+blockedIPSchema.index(
+    { alamatIP: 1 },
+    { unique: true, partialFilterExpression: { aktif: true } }
+);
+
+const BlockedIP = mongoose.model('BlockedIP', blockedIPSchema);
 
 // Helper Function: Real-Time Discord Webhook Alerting dengan User Mention
 const sendDiscordAlert = async (threatType, ip, targetUrl) => {
@@ -102,6 +117,33 @@ const wafRateLimiter = rateLimit({
     }
 });
 
+const ipBlacklistMiddleware = async (req, res, next) => {
+    const exemptPaths = ['/api/login', '/api/logs', '/api/blocked-ips'];
+    if (exemptPaths.includes(req.path) || req.path.startsWith('/api/blocked-ips/')) {
+        return next();
+    }
+
+    const ip = req.ip || req.socket.remoteAddress;
+    if (!ip) {
+        return next();
+    }
+
+    try {
+        const blockedIP = await BlockedIP.findOne({ alamatIP: ip, aktif: true });
+        if (blockedIP) {
+            return res.status(403).json({
+                status: 'blocked',
+                message: 'Access denied: this IP address is blocked.'
+            });
+        }
+        return next();
+    } catch (error) {
+        console.error('Gagal memeriksa blacklist IP:', error);
+        return res.status(500).json({ message: 'Unable to verify IP blacklist.' });
+    }
+};
+
+app.use(ipBlacklistMiddleware);
 app.use(wafRateLimiter);
 
 // Middleware Deteksi Serangan WAF
@@ -164,6 +206,66 @@ app.post('/api/login', (req, res) => {
     }
 
     return res.status(401).json({ message: 'Invalid credentials.' });
+});
+
+app.get('/api/blocked-ips', verifyToken, async (req, res) => {
+    try {
+        const blockedIPs = await BlockedIP.find({ aktif: true }).sort({ waktuBlokir: -1 });
+        return res.json(blockedIPs);
+    } catch (error) {
+        console.error('Gagal mengambil blacklist IP:', error);
+        return res.status(500).json({ message: 'Unable to retrieve IP blacklist.' });
+    }
+});
+
+app.post('/api/blocked-ips', verifyToken, async (req, res) => {
+    const requestBody = req.body && typeof req.body === 'object' ? req.body : {};
+    const alamatIP = typeof requestBody.alamatIP === 'string' ? requestBody.alamatIP.trim() : '';
+    const alasan = typeof requestBody.alasan === 'string' ? requestBody.alasan.trim() : '';
+
+    if (!isIP(alamatIP)) {
+        return res.status(400).json({ message: 'A valid IPv4 or IPv6 address is required.' });
+    }
+    if (!alasan) {
+        return res.status(400).json({ message: 'A reason for blocking the IP is required.' });
+    }
+
+    try {
+        const existingEntry = await BlockedIP.findOne({ alamatIP, aktif: true });
+        if (existingEntry) {
+            return res.status(409).json({ message: 'This IP address is already blocked.' });
+        }
+
+        const blockedIP = await BlockedIP.create({ alamatIP, alasan });
+        return res.status(201).json(blockedIP);
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json({ message: 'This IP address is already blocked.' });
+        }
+        console.error('Gagal menambahkan IP ke blacklist:', error);
+        return res.status(500).json({ message: 'Unable to add IP address to blacklist.' });
+    }
+});
+
+app.delete('/api/blocked-ips/:id', verifyToken, async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ message: 'Invalid blacklist entry ID.' });
+    }
+
+    try {
+        const blockedIP = await BlockedIP.findOneAndUpdate(
+            { _id: req.params.id, aktif: true },
+            { $set: { aktif: false } },
+            { new: true, runValidators: true }
+        );
+        if (!blockedIP) {
+            return res.status(404).json({ message: 'Active blacklist entry not found.' });
+        }
+        return res.json(blockedIP);
+    } catch (error) {
+        console.error('Gagal menonaktifkan IP dari blacklist:', error);
+        return res.status(500).json({ message: 'Unable to unblock IP address.' });
+    }
 });
 
 // Honeypot Trap
