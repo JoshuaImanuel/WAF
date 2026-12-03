@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Shield, AlertCircle, Terminal, Activity, Clock, ArrowUpDown, Lock, LogOut, Ban, Unlock, Plus, Power, Trash2 } from 'lucide-react';
 
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
+
 function App() {
     const [token, setToken] = useState(localStorage.getItem('waf_token') || '');
     const [username, setUsername] = useState('');
@@ -63,7 +65,7 @@ function App() {
     const fetchLogs = useCallback(() => {
         if (!token) return;
 
-        fetch('http://localhost:3000/api/logs', {
+        fetch(`${API_BASE_URL}/api/logs`, {
             headers: {
                 'Authorization': `Bearer ${token}`
             }
@@ -86,7 +88,7 @@ function App() {
         if (!token) return;
 
         try {
-            const response = await fetch('http://localhost:3000/api/blocked-ips', {
+            const response = await fetch(`${API_BASE_URL}/api/blocked-ips`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             if (response.status === 401 || response.status === 403) {
@@ -113,7 +115,7 @@ function App() {
         if (!token) return;
 
         try {
-            const response = await fetch('http://localhost:3000/api/rules', {
+            const response = await fetch(`${API_BASE_URL}/api/rules`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             if (response.status === 401 || response.status === 403) {
@@ -150,7 +152,7 @@ function App() {
     }, [token, fetchLogs, fetchBlockedIPs, fetchDetectionRules]);
 
     const createBlockedIP = async (alamatIP, alasan) => {
-        const response = await fetch('http://localhost:3000/api/blocked-ips', {
+        const response = await fetch(`${API_BASE_URL}/api/blocked-ips`, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${token}`,
@@ -207,7 +209,7 @@ function App() {
         setUnblockingID(id);
         setBlacklistError('');
         try {
-            const response = await fetch(`http://localhost:3000/api/blocked-ips/${id}`, {
+            const response = await fetch(`${API_BASE_URL}/api/blocked-ips/${id}`, {
                 method: 'DELETE',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -236,7 +238,7 @@ function App() {
         setIsAddingRule(true);
         setRulesError('');
         try {
-            const response = await fetch('http://localhost:3000/api/rules', {
+            const response = await fetch(`${API_BASE_URL}/api/rules`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -275,7 +277,7 @@ function App() {
         setTogglingRuleID(id);
         setRulesError('');
         try {
-            const response = await fetch(`http://localhost:3000/api/rules/${id}/toggle`, {
+            const response = await fetch(`${API_BASE_URL}/api/rules/${id}/toggle`, {
                 method: 'PATCH',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -303,7 +305,7 @@ function App() {
         setDeletingRuleID(id);
         setRulesError('');
         try {
-            const response = await fetch(`http://localhost:3000/api/rules/${id}`, {
+            const response = await fetch(`${API_BASE_URL}/api/rules/${id}`, {
                 method: 'DELETE',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -334,7 +336,7 @@ function App() {
         setIsLoading(true);
 
         try {
-            const response = await fetch('http://localhost:3000/api/login', {
+            const response = await fetch(`${API_BASE_URL}/api/login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ username, password })

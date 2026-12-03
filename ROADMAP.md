@@ -26,7 +26,7 @@
 - [x] **Dynamic Detection Rules:**
   - Store custom regex signatures in MongoDB (`AturanDeteksi` model) so admins can add, toggle, or delete WAF rules via the dashboard without restarting the Node.js server.
 
-## Phase 5: Containerization & Production Deployment (Planned)
-- [ ] Create `Dockerfile` for backend (`E:\WAF`) and frontend (`dasbor-keamanan`).
-- [ ] Create `docker-compose.yml` orchestrating WAF backend, React dashboard (Nginx), and MongoDB.
-- [ ] Finalize `README.md` with complete architecture diagrams, `.env` setup guide, and Docker deployment instructions.
+## Phase 5: Containerization & Production Deployment (Completed)
+- [x] Create `Dockerfile` for backend (`E:\WAF`) and frontend (`dasbor-keamanan`).
+- [x] Create `docker-compose.yml` orchestrating WAF backend, React dashboard (Nginx), and MongoDB.
+- [x] Finalize `README.md` with complete architecture diagrams, `.env` setup guide, and Docker deployment instructions.

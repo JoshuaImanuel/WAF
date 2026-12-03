@@ -8,6 +8,8 @@ const { isIP } = require('node:net');
 
 const app = express();
 
+app.set('trust proxy', 1);
+
 app.use(cors());
 app.use(express.json());
 
@@ -17,7 +19,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
 const DISCORD_USER_ID = process.env.DISCORD_USER_ID;
 
-mongoose.connect('mongodb://127.0.0.1:27017/waf_security')
+mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/waf_security')
     .then(() => console.log('Terhubung ke basis data MongoDB'))
     .catch(err => console.error('Gagal terhubung ke MongoDB:', err));
 
