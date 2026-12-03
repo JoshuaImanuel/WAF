@@ -21,7 +21,7 @@
   - Create Mongoose model `BlockedIP` (`alamatIP`, `alasan`, `waktuBlokir`, `aktif`).
   - Add top-level middleware in `index.js` to reject blacklisted IPs immediately with HTTP `403`.
   - Add protected endpoints (`GET /api/blocked-ips`, `POST /api/blocked-ips`, `DELETE /api/blocked-ips/:id`) and UI controls in the dashboard to block/unblock attacker IPs directly from the event log table.
-- [ ] **Forensic Log Export:**
+- [x] **Forensic Log Export:**
   - Add export buttons (`CSV` and `JSON`) on the dashboard log header to download filtered/sorted security telemetry.
 - [ ] **Dynamic Detection Rules:**
   - Store custom regex signatures in MongoDB (`AturanDeteksi` model) so admins can add, toggle, or delete WAF rules via the dashboard without restarting the Node.js server.

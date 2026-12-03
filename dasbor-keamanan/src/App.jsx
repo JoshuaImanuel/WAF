@@ -295,6 +295,37 @@ function App() {
         }
     });
 
+    const handleExportLogs = (format) => {
+        if (sortedLogs.length === 0) return;
+
+        const now = new Date();
+        const date = [
+            now.getFullYear(),
+            String(now.getMonth() + 1).padStart(2, '0'),
+            String(now.getDate()).padStart(2, '0')
+        ].join('-');
+        const isCsv = format === 'csv';
+        const content = isCsv
+            ? [
+                ['Timestamp', 'Event Type', 'Target Path', 'Source IP'],
+                ...sortedLogs.map(log => [log.waktu, log.jenisSerangan, log.targetURL, log.alamatIP])
+            ]
+                .map(row => row.map(value => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','))
+                .join('\r\n')
+            : JSON.stringify(sortedLogs, null, 2);
+        const blob = new Blob([content], {
+            type: isCsv ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8'
+        });
+        const downloadUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = downloadUrl;
+        link.download = `waf-forensic-logs-${date}.${format}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(downloadUrl), 0);
+    };
+
     return (
         <div className="min-h-screen bg-zinc-950 text-zinc-300 font-sans selection:bg-zinc-800">
             <header className="border-b border-zinc-800/80 bg-zinc-950/50 sticky top-0 z-10 backdrop-blur-sm">
@@ -442,6 +473,25 @@ function App() {
                                     <option value="newest" className="bg-zinc-900">Terbaru</option>
                                     <option value="oldest" className="bg-zinc-900">Terlama</option>
                                 </select>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => handleExportLogs('csv')}
+                                    disabled={sortedLogs.length === 0}
+                                    className="px-2.5 py-1 bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-md text-xs text-zinc-300 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                    CSV
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleExportLogs('json')}
+                                    disabled={sortedLogs.length === 0}
+                                    className="px-2.5 py-1 bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-md text-xs text-zinc-300 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                    JSON
+                                </button>
                             </div>
                             
                             <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-mono border-l border-zinc-800 pl-4">
