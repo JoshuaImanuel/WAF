@@ -23,7 +23,7 @@
   - Add protected endpoints (`GET /api/blocked-ips`, `POST /api/blocked-ips`, `DELETE /api/blocked-ips/:id`) and UI controls in the dashboard to block/unblock attacker IPs directly from the event log table.
 - [x] **Forensic Log Export:**
   - Add export buttons (`CSV` and `JSON`) on the dashboard log header to download filtered/sorted security telemetry.
-- [ ] **Dynamic Detection Rules:**
+- [x] **Dynamic Detection Rules:**
   - Store custom regex signatures in MongoDB (`AturanDeteksi` model) so admins can add, toggle, or delete WAF rules via the dashboard without restarting the Node.js server.
 
 ## Phase 5: Containerization & Production Deployment (Planned)

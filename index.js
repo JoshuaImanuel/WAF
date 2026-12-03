@@ -44,6 +44,16 @@ blockedIPSchema.index(
 
 const BlockedIP = mongoose.model('BlockedIP', blockedIPSchema);
 
+const detectionRuleSchema = new mongoose.Schema({
+    nama: { type: String, required: true, trim: true },
+    pattern: { type: String, required: true, trim: true },
+    kategori: { type: String, required: true, trim: true },
+    aktif: { type: Boolean, default: true },
+    dibuatPada: { type: Date, default: Date.now }
+});
+
+const AturanDeteksi = mongoose.model('AturanDeteksi', detectionRuleSchema);
+
 // Helper Function: Real-Time Discord Webhook Alerting dengan User Mention
 const sendDiscordAlert = async (threatType, ip, targetUrl) => {
     if (!DISCORD_WEBHOOK_URL) return;
@@ -160,7 +170,7 @@ const wafMiddleware = async (req, res, next) => {
 
     if (sqlInjectionPattern.test(url) || xssPattern.test(url) || pathTraversalPattern.test(url)) {
         const threatType = sqlInjectionPattern.test(url) ? 'SQL Injection' : (xssPattern.test(url) ? 'XSS' : 'Path Traversal');
-        
+
         const logBaru = new CatatanKeamanan({
             jenisSerangan: threatType,
             alamatIP: req.ip,
@@ -173,7 +183,30 @@ const wafMiddleware = async (req, res, next) => {
         console.log(`[PERINGATAN] Serangan ${threatType} terdeteksi pada URL: ${url}`);
         return res.status(403).send("Akses Ditolak: Aktivitas mencurigakan terdeteksi.");
     }
-    next();
+
+    if (req.path === '/api/rules' || req.path.startsWith('/api/rules/')) {
+        return next();
+    }
+
+    try {
+        const activeRules = await AturanDeteksi.find({ aktif: true });
+        const matchedRule = activeRules.find(rule => new RegExp(rule.pattern, 'i').test(url));
+        if (matchedRule) {
+            await CatatanKeamanan.create({
+                jenisSerangan: matchedRule.kategori,
+                alamatIP: req.ip,
+                targetURL: url
+            });
+
+            sendDiscordAlert(matchedRule.kategori, req.ip, url);
+            console.log(`[PERINGATAN] Aturan deteksi ${matchedRule.nama} (${matchedRule.kategori}) cocok pada URL: ${url}`);
+            return res.status(403).send("Akses Ditolak: Aktivitas mencurigakan terdeteksi.");
+        }
+        return next();
+    } catch (error) {
+        console.error('Gagal mengevaluasi aturan deteksi:', error);
+        return res.status(500).json({ message: 'Unable to evaluate detection rules.' });
+    }
 };
 
 app.use(wafMiddleware);
@@ -265,6 +298,77 @@ app.delete('/api/blocked-ips/:id', verifyToken, async (req, res) => {
     } catch (error) {
         console.error('Gagal menonaktifkan IP dari blacklist:', error);
         return res.status(500).json({ message: 'Unable to unblock IP address.' });
+    }
+});
+
+app.get('/api/rules', verifyToken, async (req, res) => {
+    try {
+        const rules = await AturanDeteksi.find().sort({ dibuatPada: -1 });
+        return res.json(rules);
+    } catch (error) {
+        console.error('Gagal mengambil aturan deteksi:', error);
+        return res.status(500).json({ message: 'Unable to retrieve detection rules.' });
+    }
+});
+
+app.post('/api/rules', verifyToken, async (req, res) => {
+    const requestBody = req.body && typeof req.body === 'object' ? req.body : {};
+    const nama = typeof requestBody.nama === 'string' ? requestBody.nama.trim() : '';
+    const pattern = typeof requestBody.pattern === 'string' ? requestBody.pattern.trim() : '';
+    const kategori = typeof requestBody.kategori === 'string' ? requestBody.kategori.trim() : '';
+
+    if (!nama || !pattern || !kategori) {
+        return res.status(400).json({ message: 'Name, pattern, and category are required.' });
+    }
+
+    try {
+        new RegExp(pattern, 'i');
+    } catch {
+        return res.status(400).json({ message: 'The detection pattern is not a valid regular expression.' });
+    }
+
+    try {
+        const rule = await AturanDeteksi.create({ nama, pattern, kategori });
+        return res.status(201).json(rule);
+    } catch (error) {
+        console.error('Gagal menambahkan aturan deteksi:', error);
+        return res.status(500).json({ message: 'Unable to add detection rule.' });
+    }
+});
+
+app.patch('/api/rules/:id/toggle', verifyToken, async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ message: 'Invalid detection rule ID.' });
+    }
+
+    try {
+        const rule = await AturanDeteksi.findById(req.params.id);
+        if (!rule) {
+            return res.status(404).json({ message: 'Detection rule not found.' });
+        }
+        rule.aktif = !rule.aktif;
+        await rule.save();
+        return res.json(rule);
+    } catch (error) {
+        console.error('Gagal mengubah status aturan deteksi:', error);
+        return res.status(500).json({ message: 'Unable to update detection rule.' });
+    }
+});
+
+app.delete('/api/rules/:id', verifyToken, async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({ message: 'Invalid detection rule ID.' });
+    }
+
+    try {
+        const rule = await AturanDeteksi.findByIdAndDelete(req.params.id);
+        if (!rule) {
+            return res.status(404).json({ message: 'Detection rule not found.' });
+        }
+        return res.json(rule);
+    } catch (error) {
+        console.error('Gagal menghapus aturan deteksi:', error);
+        return res.status(500).json({ message: 'Unable to delete detection rule.' });
     }
 });
 

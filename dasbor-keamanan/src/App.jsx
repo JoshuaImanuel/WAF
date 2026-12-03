@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Shield, AlertCircle, Terminal, Activity, Clock, ArrowUpDown, Lock, LogOut, Ban, Unlock } from 'lucide-react';
+import { Shield, AlertCircle, Terminal, Activity, Clock, ArrowUpDown, Lock, LogOut, Ban, Unlock, Plus, Power, Trash2 } from 'lucide-react';
 
 function App() {
     const [token, setToken] = useState(localStorage.getItem('waf_token') || '');
@@ -10,13 +10,22 @@ function App() {
 
     const [logs, setLogs] = useState([]);
     const [blockedIPs, setBlockedIPs] = useState([]);
+    const [detectionRules, setDetectionRules] = useState([]);
     const [blacklistLoading, setBlacklistLoading] = useState(true);
     const [blacklistError, setBlacklistError] = useState('');
+    const [rulesLoading, setRulesLoading] = useState(true);
+    const [rulesError, setRulesError] = useState('');
     const [alamatIPInput, setAlamatIPInput] = useState('');
     const [alasanInput, setAlasanInput] = useState('');
+    const [ruleNameInput, setRuleNameInput] = useState('');
+    const [rulePatternInput, setRulePatternInput] = useState('');
+    const [ruleCategoryInput, setRuleCategoryInput] = useState('');
     const [isAddingIP, setIsAddingIP] = useState(false);
+    const [isAddingRule, setIsAddingRule] = useState(false);
     const [blockingIP, setBlockingIP] = useState('');
     const [unblockingID, setUnblockingID] = useState('');
+    const [togglingRuleID, setTogglingRuleID] = useState('');
+    const [deletingRuleID, setDeletingRuleID] = useState('');
     const [sortOrder, setSortOrder] = useState('newest');
     const [stats, setStats] = useState({
         total: 0,
@@ -29,6 +38,7 @@ function App() {
         setToken('');
         setLogs([]);
         setBlockedIPs([]);
+        setDetectionRules([]);
     }, []);
 
     const kalkulasiStatistik = (data) => {
@@ -99,16 +109,45 @@ function App() {
         }
     }, [token, handleLogout]);
 
+    const fetchDetectionRules = useCallback(async () => {
+        if (!token) return;
+
+        try {
+            const response = await fetch('http://localhost:3000/api/rules', {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (response.status === 401 || response.status === 403) {
+                handleLogout();
+                throw new Error('Session expired. Please sign in again.');
+            }
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Unable to load detection rules.');
+            }
+            setDetectionRules(data);
+        } catch (error) {
+            if (error.message !== 'Session expired. Please sign in again.') {
+                setRulesError(error.message);
+                console.error('Gagal mengambil aturan deteksi:', error);
+            }
+        } finally {
+            setRulesLoading(false);
+        }
+    }, [token, handleLogout]);
+
     useEffect(() => {
         if (!token) return;
         fetchLogs();
         const blacklistFetch = setTimeout(fetchBlockedIPs, 0);
+        const rulesFetch = setTimeout(fetchDetectionRules, 0);
         const interval = setInterval(fetchLogs, 5000);
         return () => {
             clearTimeout(blacklistFetch);
+            clearTimeout(rulesFetch);
             clearInterval(interval);
         };
-    }, [token, fetchLogs, fetchBlockedIPs]);
+    }, [token, fetchLogs, fetchBlockedIPs, fetchDetectionRules]);
 
     const createBlockedIP = async (alamatIP, alasan) => {
         const response = await fetch('http://localhost:3000/api/blocked-ips', {
@@ -189,6 +228,102 @@ function App() {
             }
         } finally {
             setUnblockingID('');
+        }
+    };
+
+    const handleCreateRule = async (event) => {
+        event.preventDefault();
+        setIsAddingRule(true);
+        setRulesError('');
+        try {
+            const response = await fetch('http://localhost:3000/api/rules', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    nama: ruleNameInput,
+                    pattern: rulePatternInput,
+                    kategori: ruleCategoryInput
+                })
+            });
+            if (response.status === 401 || response.status === 403) {
+                handleLogout();
+                throw new Error('Session expired. Please sign in again.');
+            }
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Unable to add detection rule.');
+            }
+            setDetectionRules(current => [data, ...current]);
+            setRuleNameInput('');
+            setRulePatternInput('');
+            setRuleCategoryInput('');
+        } catch (error) {
+            if (error.message !== 'Session expired. Please sign in again.') {
+                setRulesError(error.message);
+                console.error('Gagal menambahkan aturan deteksi:', error);
+            }
+        } finally {
+            setIsAddingRule(false);
+        }
+    };
+
+    const handleToggleRule = async (id) => {
+        setTogglingRuleID(id);
+        setRulesError('');
+        try {
+            const response = await fetch(`http://localhost:3000/api/rules/${id}/toggle`, {
+                method: 'PATCH',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (response.status === 401 || response.status === 403) {
+                handleLogout();
+                throw new Error('Session expired. Please sign in again.');
+            }
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Unable to update detection rule.');
+            }
+            setDetectionRules(current => current.map(rule => rule._id === id ? data : rule));
+        } catch (error) {
+            if (error.message !== 'Session expired. Please sign in again.') {
+                setRulesError(error.message);
+                console.error('Gagal mengubah status aturan deteksi:', error);
+            }
+        } finally {
+            setTogglingRuleID('');
+        }
+    };
+
+    const handleDeleteRule = async (id) => {
+        setDeletingRuleID(id);
+        setRulesError('');
+        try {
+            const response = await fetch(`http://localhost:3000/api/rules/${id}`, {
+                method: 'DELETE',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (response.status === 401 || response.status === 403) {
+                handleLogout();
+                throw new Error('Session expired. Please sign in again.');
+            }
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Unable to delete detection rule.');
+            }
+            setDetectionRules(current => current.filter(rule => rule._id !== id));
+        } catch (error) {
+            if (error.message !== 'Session expired. Please sign in again.') {
+                setRulesError(error.message);
+                console.error('Gagal menghapus aturan deteksi:', error);
+            }
+        } finally {
+            setDeletingRuleID('');
         }
     };
 
@@ -449,6 +584,105 @@ function App() {
                                         <Unlock className="w-3.5 h-3.5" />
                                         {unblockingID === entry._id ? 'Unblocking...' : 'Unblock'}
                                     </button>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                </section>
+
+                <section className="bg-zinc-900/30 border border-zinc-800/80 rounded-xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-zinc-800/80 flex items-center gap-2 bg-zinc-900/50">
+                        <Activity className="w-4 h-4 text-zinc-400" />
+                        <h2 className="text-sm font-semibold text-zinc-200">Dynamic Detection Rules</h2>
+                        <span className="ml-auto text-xs font-mono text-zinc-500">
+                            {detectionRules.filter(rule => rule.aktif).length} active
+                        </span>
+                    </div>
+
+                    <form onSubmit={handleCreateRule} className="p-5 border-b border-zinc-800/80 grid grid-cols-1 md:grid-cols-[1fr_1.5fr_1fr_auto] gap-3">
+                        <input
+                            type="text"
+                            required
+                            value={ruleNameInput}
+                            onChange={(event) => setRuleNameInput(event.target.value)}
+                            placeholder="Rule name"
+                            aria-label="Detection rule name"
+                            className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                        />
+                        <input
+                            type="text"
+                            required
+                            value={rulePatternInput}
+                            onChange={(event) => setRulePatternInput(event.target.value)}
+                            placeholder="Regex pattern (e.g. /admin\\/debug)"
+                            aria-label="Detection rule regex pattern"
+                            className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                        />
+                        <input
+                            type="text"
+                            required
+                            value={ruleCategoryInput}
+                            onChange={(event) => setRuleCategoryInput(event.target.value)}
+                            placeholder="Category"
+                            aria-label="Detection rule category"
+                            className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
+                        />
+                        <button
+                            type="submit"
+                            disabled={isAddingRule}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-950 font-semibold text-xs rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                            <Plus className="w-3.5 h-3.5" />
+                            {isAddingRule ? 'Adding...' : 'Add Rule'}
+                        </button>
+                    </form>
+
+                    {rulesError && (
+                        <div role="alert" className="mx-5 mt-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400">
+                            {rulesError}
+                        </div>
+                    )}
+
+                    <div className="divide-y divide-zinc-800/50">
+                        {rulesLoading && detectionRules.length === 0 ? (
+                            <p className="px-5 py-6 text-center text-xs text-zinc-500">Loading detection rules...</p>
+                        ) : detectionRules.length === 0 ? (
+                            <p className="px-5 py-6 text-center text-xs text-zinc-500">No detection rules configured.</p>
+                        ) : (
+                            detectionRules.map(rule => (
+                                <div key={rule._id} className="px-5 py-3 flex flex-col lg:flex-row lg:items-center gap-3">
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-2">
+                                            <p className="text-xs font-medium text-zinc-200">{rule.nama}</p>
+                                            <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border ${rule.aktif ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20' : 'text-zinc-500 bg-zinc-500/10 border-zinc-500/20'}`}>
+                                                {rule.aktif ? 'Active' : 'Disabled'}
+                                            </span>
+                                        </div>
+                                        <code className="mt-1 block text-xs font-mono text-zinc-500 break-all">/{rule.pattern}/i</code>
+                                    </div>
+                                    <span className={`inline-flex w-fit items-center px-2 py-0.5 rounded text-[11px] font-bold border ${getBadgeStyle(rule.kategori)}`}>
+                                        {rule.kategori}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleToggleRule(rule._id)}
+                                            disabled={togglingRuleID === rule._id || deletingRuleID === rule._id}
+                                            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 rounded-md text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
+                                        >
+                                            <Power className="w-3.5 h-3.5" />
+                                            {togglingRuleID === rule._id ? 'Updating...' : rule.aktif ? 'Disable' : 'Enable'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDeleteRule(rule._id)}
+                                            disabled={deletingRuleID === rule._id || togglingRuleID === rule._id}
+                                            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-zinc-950 hover:bg-red-500/10 border border-zinc-800 hover:border-red-500/30 rounded-md text-xs text-zinc-400 hover:text-red-400 transition-colors cursor-pointer disabled:opacity-50"
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                            {deletingRuleID === rule._id ? 'Deleting...' : 'Delete'}
+                                        </button>
+                                    </div>
                                 </div>
                             ))
                         )}
